@@ -1,0 +1,106 @@
+<!doctype html><html lang="uz"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;font-family:system-ui,sans-serif}
+body{background:#0f1020;color:#fff;padding:16px 16px 96px;text-align:center}
+header{display:flex;justify-content:space-between;font-weight:700;margin-bottom:16px}
+.pill,.card{background:#1c1e36;border-radius:16px}
+.pill{padding:6px 14px;color:#ffc83d}
+.card{padding:16px;margin-bottom:12px;overflow-wrap:anywhere}
+small{color:#9a9cc0}
+input,button{width:100%;padding:13px;border-radius:12px;border:0;font-size:15px;margin-top:10px}
+input{background:#0f1020;color:#fff}
+button{background:linear-gradient(90deg,#7b5cff,#ff5ca8);color:#fff;font-weight:700}
+button:disabled{opacity:.5}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#1c1e36;padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+nav button{background:none;color:#9a9cc0;margin:0;padding:8px 0;font-size:11px}
+nav button.on{color:#fff;background:#2c2f55}
+nav b{display:block;font-size:20px}
+.wrap{position:relative;width:260px;margin:8px auto}
+.wrap:before{content:"▼";position:absolute;top:-14px;left:118px;font-size:26px;color:#ffc83d;z-index:1}
+#wheel{width:260px;height:260px;border-radius:50%;border:8px solid #2c2f55;position:relative;transition:transform 4s cubic-bezier(.15,.8,.2,1)}
+#wheel span{position:absolute;inset:0;padding-top:20px;font-weight:800;font-size:20px}
+</style></head><body>
+<header><span>🎰 UC Ruletka</span><span class="pill">💰 <span id="bal">0</span></span></header>
+<main id="view">Yuklanmoqda…</main>
+<nav id="nav"></nav>
+<script>
+const tg = window.Telegram.WebApp; tg.ready(); tg.expand();
+let me, adm, tab = "spin", angle = 0, busy = false;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const card = h => `<div class="card">${h}</div>`;
+
+async function call(act, extra = {}) {
+  const r = await fetch("/api", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({init: tg.initData, act, ...extra})});
+  if (!r.ok) throw new Error(r.status);
+  const d = await r.json();
+  me = d.me; adm = d.admin;
+  return d;
+}
+async function act(name, extra) {
+  try {
+    const d = await call(name, extra);
+    render();
+    tg.showAlert(d.error || d.msg || "Tayyor");
+  } catch { tg.showAlert("Xatolik, qayta oching"); }
+}
+const views = {
+  spin() {
+    const colors = ["#3a3d6b","#7b5cff","#ff5ca8","#2bb3a3","#ff8a3d","#e5b21f"];
+    const bg = colors.map((c,i) => `${c} ${i*60}deg ${(i+1)*60}deg`).join();
+    return `<div class="wrap"><div id="wheel" style="background:conic-gradient(${bg});transform:rotate(${angle}deg)">
+      ${me.prizes.map((p,i) => `<span style="transform:rotate(${i*60+30}deg)">${p}</span>`).join("")}</div></div>
+      <button id="go" onclick="spin()">Aylantirish — 3 coin</button><p><br><small>
+      Ehtimollar: ${me.prizes.map((p,i) => `${p} coin ${me.weights[i]}%`).join(" · ")}</small></p>`;
+  },
+  earn: () => card(`<h3>👥 Do'st taklif qiling</h3><p>Har bir yangi do'st: +${me.bonus} coin</p>
+      <p><br><small>${esc(me.link)}</small></p><button onclick="share()">Ulashish</button>
+      <p><br>Takliflar: ${me.refs} · Ishlangan: ${me.refs * me.bonus} coin</p>`) +
+    card(`<h3>🎁 Promokod</h3><input id="code" placeholder="Kodni kiriting">
+      <button onclick="act('promo',{code:$('code').value})">Faollashtirish</button>`),
+  wd: () => card(`<h3>💸 60 UC = 200 coin</h3><input id="pubg" inputmode="numeric" placeholder="PUBG ID">
+      <button onclick="act('withdraw',{pubg:$('pubg').value})">Yechib olish</button>`) +
+    me.orders.map(([id,uc,s]) => card(`#${id} · ${uc} UC · ${{new:"⏳ Kutilmoqda",paid:"✅ To'landi",rejected:"❌ Rad etildi"}[s]}`)).join(""),
+  me: () => card(`<h3>👤 Profil</h3><p>ID: ${me.id}</p><p>Coin: ${me.coins}</p><p>O'yinlar: ${me.spins}</p><p>Takliflar: ${me.refs}</p>`) +
+    card(`🆘 Yordam: ${esc(me.help)}`),
+  admin: () => card(`👥 ${adm.users} foydalanuvchi · 💰 ${adm.coins} coin`) +
+    card(`<input id="np" placeholder="KOD coin kishi"><button onclick="act('add',{text:$('np').value})">Promokod qo'shish</button>`) +
+    `<h3>⏳ To'lov qilinmagan</h3><br>` + (adm.unpaid.map(([id,uid,user,pubg,uc]) =>
+      card(`#${id} · ${uc} UC<br>ID: ${uid}<br>User: ${user ? "@"+esc(user) : "yo'q"}<br>PUBG: ${esc(pubg)}
+      <button onclick="act('paid',{oid:${id}})">✅ To'landi</button>
+      <button onclick="act('reject',{oid:${id}})">❌ Rad etish</button>`)).join("") || card("Ariza yo'q"))
+};
+function render() {
+  const items = [["spin","🎰","Ruletka"],["earn","💰","Ishlash"],["wd","💸","Yechish"],["me","👤","Profil"]];
+  if (me.admin) items.push(["admin","⚙️","Admin"]);
+  $("bal").textContent = me.coins;
+  $("view").innerHTML = views[tab]();
+  $("nav").innerHTML = items.map(([k,i,n]) =>
+    `<button class="${k==tab?"on":""}" onclick="go('${k}')"><b>${i}</b>${n}</button>`).join("");
+}
+function go(k) { if (!busy) { tab = k; render(); } }
+function share() {
+  tg.openTelegramLink("https://t.me/share/url?url=" + encodeURIComponent(me.link));
+}
+async function spin() {
+  if (busy) return;
+  busy = true; $("go").disabled = true;
+  try {
+    const d = await call("spin");
+    if (d.error) { tg.showAlert(d.error); }
+    else {
+      const stop = 360 - (d.index * 60 + 30);
+      angle += 1800 + ((stop - angle % 360) + 360) % 360;
+      $("wheel").style.transform = `rotate(${angle}deg)`;
+      await new Promise(ok => setTimeout(ok, 4200));
+      const win = me.prizes[d.index];
+      tg.showAlert(win ? `🎉 Yutuq: ${win} coin` : "😔 Omad kelmadi");
+    }
+  } catch { tg.showAlert("Xatolik, qayta oching"); }
+  busy = false; render();
+}
+call("me").then(render).catch(() => $("view").textContent = "Ilovani Telegram ichida oching.");
+</script></body></html>
